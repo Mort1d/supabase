@@ -1,4 +1,8 @@
-import { formatPatternMatchFilterValue } from '@supabase/pg-meta/src/query/table-row-query'
+import { getTableRowsCountSql } from '@supabase/pg-meta'
+import {
+  formatPatternMatchFilterValue,
+  resolveFilterValue,
+} from '@supabase/pg-meta/src/query/table-row-query'
 import { describe, expect, it } from 'vitest'
 
 import { getTableRowDeleteAllSql } from './table-row-delete-all-mutation'
@@ -54,6 +58,38 @@ describe('table row filters keep numeric values exact', () => {
   it('does not rewrite the numeric form of the input', () => {
     expect(sqlFor(makeFilter('amount', '1.0'))).toContain(`amount = '1.0'`)
     expect(sqlFor(makeFilter('amount', '1e3'))).toContain(`amount = '1e3'`)
+  })
+})
+
+// "Filter by value" on an empty text cell applies `= ''`, and the grid then lists only those rows.
+// Dropping the filter here made bulk delete remove rows that the grid had filtered out.
+describe('table row filters keep empty values', () => {
+  const filters = [makeFilter('amount', '5'), makeFilter('name', '')]
+
+  it('deletes only the rows with an empty value', () => {
+    expect(getTableRowDeleteAllSql({ table: table as unknown as Entity, filters })).toBe(
+      `delete from public.precise_values where amount = '5' and name = '';`
+    )
+  })
+
+  it('exports only the rows with an empty value', () => {
+    expect(getAllTableRowsSql({ table, filters }).sql.toSql()).toContain(
+      `where amount = '5' and name = ''`
+    )
+  })
+
+  it.each([true, false])(
+    'counts only the rows with an empty value (enforceExactCount: %s)',
+    (enforceExactCount) => {
+      const sql = getTableRowsCountSql({ table, filters, enforceExactCount })
+      expect(sql).toContain(
+        `select count(*) from public.precise_values where amount = '5' and name = ''`
+      )
+    }
+  )
+
+  it('matches nothing when the column has no empty value, as in the grid', () => {
+    expect(resolveFilterValue(makeFilter('amount', ''), table.columns)).toBeNull()
   })
 })
 
