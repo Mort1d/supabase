@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { expect } from '@playwright/test'
 
 import { dropTable, query } from '../utils/db/index.js'
-import { navigateToTable, addFilter } from '../utils/filter-bar-helpers.js'
+import { navigateToTable } from '../utils/filter-bar-helpers.js'
 import { test } from '../utils/test.js'
 import { toUrl } from '../utils/to-url.js'
 
@@ -37,14 +37,18 @@ for (const scenario of ['two-filters', 'one-filter'] as const) {
     try {
       await page.goto(toUrl(`/project/${ref}/editor?schema=public`))
       await navigateToTable(page, ref, TABLE)
-      if (scenario === 'two-filters') await addFilter(page, ref, 'customer_id', '=', '5')
-      const cell = page.getByRole('row').nth(1).getByRole('gridcell').nth(3)
-      await cell.click({ button: 'right' })
-      await shot('1-context-menu')
-      await page.getByRole('menuitem', { name: 'Filter by value' }).click()
-      await page.waitForTimeout(4000)
+      const firstRow = page.getByRole('row').nth(1)
+      const filterByValue = async (cellIndex: number, name: string) => {
+        await firstRow.getByRole('gridcell').nth(cellIndex).click({ button: 'right' })
+        await expect(page.getByRole('menuitem', { name: 'Filter by value' })).toBeVisible()
+        await shot(name)
+        await page.getByRole('menuitem', { name: 'Filter by value' }).click()
+        await page.waitForTimeout(3000)
+      }
+      if (scenario === 'two-filters') await filterByValue(2, '0-context-menu-customer')
+      await filterByValue(3, '1-context-menu')
       await shot('2-filtered')
-      log.footer = await page.getByText(/records?$/).allInnerTexts()
+      log.footer = await page.getByText(/\d+ records?/).allInnerTexts()
       await page.getByRole('checkbox', { name: 'Select All' }).click()
       const all = page.getByRole('button', { name: 'Select all rows in table' })
       log.selectAllVisible = await all.isVisible()
@@ -62,9 +66,14 @@ for (const scenario of ['two-filters', 'one-filter'] as const) {
       log.dialog = await dialog.last().innerText()
       await shot('4-confirm')
       await page.getByRole('button', { name: 'Delete', exact: true }).click()
-      await page.waitForTimeout(4000)
-      await shot('5-after')
+      await page.waitForTimeout(700)
+      await shot('5-toast')
+      await page.waitForTimeout(3000)
       log.after = await state()
+      await page.goto(toUrl(`/project/${ref}/editor?schema=public`))
+      await navigateToTable(page, ref, TABLE)
+      await page.waitForTimeout(1500)
+      await shot('6-reopened')
     } finally {
       log.sql = sqls.filter((s) => /delete|count\(\*\)/i.test(s)).map((s) => s.slice(-400))
       fs.writeFileSync(`${OUT}/${scenario}.json`, JSON.stringify(log, null, 2))
