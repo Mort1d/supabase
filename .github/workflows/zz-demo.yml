@@ -1,0 +1,42 @@
+name: Demo blank filter
+on:
+  push:
+    branches: ['demo/**']
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, fix]
+    env:
+      BASE_SHA: c1d2de3e5e6f06f0c89d7a2690158b8ae4cb13ec
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with: { persist-credentials: false, fetch-depth: 20 }
+      - name: Use untouched sources for the base variant
+        if: matrix.variant == 'base'
+        run: |
+          git checkout "$BASE_SHA" -- apps/studio packages
+          git diff --stat "$BASE_SHA" -- apps/studio packages
+      - run: current=$(cat /proc/sys/net/ipv4/ip_local_reserved_ports); sudo sysctl -w net.ipv4.ip_local_reserved_ports="${current:+$current,}54320-54329"
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with: { run_install: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: '.nvmrc', cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C e2e/studio exec playwright install chromium --with-deps --only-shell
+      - run: pnpm exec supabase start --exclude studio,mailpit --workdir ./e2e/studio
+      - name: Build studio
+        run: |
+          pnpm exec supabase status --output json --workdir ./e2e/studio > keys.json
+          node scripts/generateLocalEnv.js
+          SKIP_ASSET_UPLOAD=1 MODE=test NODE_OPTIONS="--max-old-space-size=6144" pnpm run build:studio
+      - name: Demo
+        run: DEMO_OUT="$GITHUB_WORKSPACE/demo-out" pnpm -C e2e/studio exec playwright test features/zz-blank-filter.spec.ts --retries=0 --workers=1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: 'demo-${{ matrix.variant }}', path: demo-out }
