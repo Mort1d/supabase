@@ -1,0 +1,32 @@
+name: Checks blank filter
+on:
+  push:
+    branches: ['checks/**']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: pg-meta, cmd: 'cd packages/pg-meta && pnpm run test' }
+          - { name: studio-1, cmd: 'pnpm --filter studio run test:ci --shard=1/4' }
+          - { name: studio-2, cmd: 'pnpm --filter studio run test:ci --shard=2/4' }
+          - { name: studio-3, cmd: 'pnpm --filter studio run test:ci --shard=3/4' }
+          - { name: studio-4, cmd: 'pnpm --filter studio run test:ci --shard=4/4' }
+          - { name: knip-ratchet, cmd: 'pnpm knip --workspace apps/studio --no-progress && pnpm knip --workspace apps/studio --production --no-progress && pnpm --filter studio run lint:ratchet && pnpm format:check' }
+    name: ${{ matrix.name }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with: { persist-credentials: false, fetch-depth: 20 }
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with: { run_install: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: '.nvmrc', cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.cmd }}
