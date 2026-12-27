@@ -1,0 +1,33 @@
+name: Control shards on base and fix
+on:
+  push:
+    branches: ['control/**']
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, fix]
+        shard: [2, 4]
+    name: ${{ matrix.variant }}-shard-${{ matrix.shard }}
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+      BASE_SHA: c1d2de3e5e6f06f0c89d7a2690158b8ae4cb13ec
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with: { persist-credentials: false, fetch-depth: 20 }
+      - name: Use untouched sources for the base variant
+        if: matrix.variant == 'base'
+        run: |
+          git checkout "$BASE_SHA" -- apps/studio packages
+          git diff --quiet "$BASE_SHA" -- apps/studio packages && echo "sources identical to $BASE_SHA"
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with: { run_install: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version-file: '.nvmrc', cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter studio run test:ci --shard=${{ matrix.shard }}/4
